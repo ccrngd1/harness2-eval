@@ -259,6 +259,7 @@ step_guest_bootstrap() {
     "$SCRIPT_DIR/guest/apparmor-bwrap-userns-restrict" \
     "$SCRIPT_DIR/guest/smoke-harness2.sh" \
     "$SCRIPT_DIR/guest/smoke-paid.sh" \
+    "$SCRIPT_DIR/guest/smoke-isolation.sh" \
     /tmp/h2-guest/
   # The apt mirror the setup allowlist carries (its non-security host).
   local mirror
@@ -271,14 +272,14 @@ step_guest_bootstrap() {
     die "guest-bootstrap FAILED — egress closed again, instances left up for debugging"
   fi
   # Re-check isolation while the setup allowlist is live.
-  if ! guest_ssh sudo bash /tmp/smoke-isolation.sh --phase setup; then
+  if ! guest_ssh sudo bash /tmp/h2-guest/smoke-isolation.sh --phase setup; then
     proxy_ssh sudo /usr/local/sbin/h2-egress closed || true
     die "isolation smoke test FAILED in phase setup — egress closed again, aborting"
   fi
   proxy_ssh sudo /usr/local/sbin/h2-egress closed
   # Full closed-phase re-check now that eval, bwrap and h2-jail exist
   # (the first closed run had to skip those vantages).
-  guest_ssh sudo bash /tmp/smoke-isolation.sh --phase closed \
+  guest_ssh sudo bash /tmp/h2-guest/smoke-isolation.sh --phase closed \
     || die "isolation smoke test FAILED in phase closed (post-bootstrap) — aborting"
 }
 
@@ -287,7 +288,9 @@ step_smoke_harness2() {
   # Timestamp fence so the log check below only sees demo-era lines.
   proxy_ssh "sudo sh -c 'wc -l < /var/log/squid/access.log'" > /tmp/h2-squid-mark 2>/dev/null \
     || { [[ "$DRY_RUN" -eq 1 ]] && echo 0 > /tmp/h2-squid-mark; }
-  guest_ssh su -s /bin/bash eval -c '"bash /tmp/h2-guest/smoke-harness2.sh"' \
+  # sudo -n, not su: su asks for eval's password and the first live run
+  # sat at "Password:" until the EIC session's 1 h cap.
+  guest_ssh sudo -n -u eval -H timeout 1200 bash /tmp/h2-guest/smoke-harness2.sh \
     || die "harness2 no-cost smoke FAILED — aborting"
   # §6.5 item 1: ZERO allowed CONNECTs may appear while the demo ran.
   if [[ "$DRY_RUN" -eq 1 ]]; then

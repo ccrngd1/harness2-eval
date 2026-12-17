@@ -27,23 +27,33 @@ note "harness2 no-cost smoke test $STAMP (PreCog 6.5 items 1,4,5)"
 # §6.5 item 1: harness2-demo with no credentials. The squid log check
 # (zero allowed CONNECTs during the demo) happens operator-side in
 # setup.sh right after this script.
+# (harness2's README entry point; there is no demo.py at the repo root.)
 check "harness2-demo (no credentials, phase closed)" \
   env -u AWS_BEARER_TOKEN_BEDROCK \
-  "$H2/harness2/.venv/bin/python" "$H2/harness2/demo.py"
+  "$H2/harness2/.venv/bin/harness2-demo" --output "$(mktemp -d)/demo" --k 2
 
 # §6.5 item 4: plugin smoke — a harness plugin that value-imports
 # @opencode-ai/plugin must load offline (the cache was pre-seeded).
-PLUGDIR="$(mktemp -d)/.opencode/plugin"
+# Resolution goes through the pre-seeded /opt/h2/tools/node_modules
+# (phase closed, so any registry fetch would fail outright).
+PLUGROOT="$(mktemp -d)"
+PLUGDIR="$PLUGROOT/.opencode/plugin"
 mkdir -p "$PLUGDIR"
+ln -s "$H2/tools/node_modules" "$PLUGROOT/node_modules"
 cat > "$PLUGDIR/x.ts" <<'EOF'
 import { tool } from "@opencode-ai/plugin"
 export const noop = tool({ description: "noop", args: {}, async execute() { return "ok" } })
 EOF
 check "plugin value-import loads offline" \
-  bun build --no-install "$PLUGDIR/x.ts" --outdir "$(mktemp -d)"
+  bun build "$PLUGDIR/x.ts" --outdir "$PLUGROOT/out" --target bun
 
 # §6.5 item 5: inside the jail, oracle/task material and the web are out
 # of reach. (Each of these must FAIL; invert with !.)
+# The must-fail probes below mean nothing if the jail can't start at all.
+if ! h2-jail --workspace /tmp true >/dev/null 2>&1; then
+  note "FAIL: h2-jail does not start; jail probes would pass vacuously"
+  FAIL=$((FAIL+1))
+fi
 jail_must_fail() {
   local desc="$1"; shift
   if h2-jail --workspace /tmp "$@" >/dev/null 2>&1; then
