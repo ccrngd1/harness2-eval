@@ -48,7 +48,7 @@ The phase switcher, `h2-egress`, runs on the proxy and is controlled by the oper
 
 Three phases. `closed` is the boot state. Squid denies every CONNECT request. LiteLLM is blocked by nftables. The guest can reach nothing.
 
-`setup` opens squid to a frozen allowlist. Six pinned toolchain installs (Node 22, Bun 1.3.11, Codex 0.144.6, OpenCode at a specific commit SHA, Harness2 at commit 1cfe254, harvey-labs at b58a28ae) resolve to nine distinct CONNECT hostnames across nodejs.org, GitHub, npm, and PyPI. Two apt mirror hostnames are allowed on plain HTTP:80. LiteLLM stays blocked during setup. This is the only window for downloading packages.
+`setup` opens squid to a frozen allowlist. Six pinned toolchain installs (Node 22, Bun 1.3.11, Codex 0.144.6, OpenCode at a specific commit SHA, Harness2 at commit 1cfe254, harvey-labs at b58a28ae) resolve to ten distinct CONNECT hostnames (the tenth, `api.github.com`, turned up on the first live deploy: Bun fetches OpenCode's one GitHub-hosted dependency through GitHub's REST API) across nodejs.org, GitHub, npm, and PyPI. Two apt mirror hostnames are allowed on plain HTTP:80. LiteLLM stays blocked during setup. This is the only window for downloading packages.
 
 `run` closes squid entirely (empty allowlist) and opens port 4000 to the guest. During the eval, the guest's only reachable destination is the LiteLLM gateway: no package registries, no web access, no path to the scoring oracle (the judge's task.json and rubrics, which sit on the proxy's disk) or the home network.
 

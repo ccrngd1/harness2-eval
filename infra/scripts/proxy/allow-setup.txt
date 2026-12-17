@@ -7,6 +7,11 @@ pypi.org
 files.pythonhosted.org
 github.com
 codeload.github.com
+# bun resolves OpenCode's one github: lock dependency (ghostty-web, pinned
+# to 20bd361 by harness2's opencode-compat.diff) through the REST tarball
+# endpoint, which 302s to codeload. Added 2026-12-17 after the first live
+# guest bootstrap; setup phase only, the guest holds no credentials then.
+api.github.com
 objects.githubusercontent.com
 release-assets.githubusercontent.com
 models.dev

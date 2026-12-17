@@ -148,6 +148,15 @@ BUN_BIN="$H2/tools/node_modules/@oven/$BUN_PKG/bin/bun"
 ln -sf "$BUN_BIN" /usr/local/bin/bun
 [[ "$(/usr/local/bin/bun --version)" == "$BUN_VERSION" ]] \
   || { echo "bun --version is not $BUN_VERSION" >&2; exit 1; }
+# harness2's opencode-compat.diff first, as harness2-setup does: it pins the
+# lock's one github: dependency (ghostty-web #main -> #20bd361) and patches
+# provider/transform.ts. Idempotent: skipped when already applied.
+OC_PATCH="$H2/harness2/third_party/patches/opencode-compat.diff"
+[[ -f "$OC_PATCH" ]] || { echo "missing $OC_PATCH" >&2; exit 1; }
+if ! git -C "$H2/opencode" apply --reverse --check "$OC_PATCH" 2>/dev/null; then
+  git -C "$H2/opencode" apply --check "$OC_PATCH"
+  git -C "$H2/opencode" apply "$OC_PATCH"
+fi
 # OpenCode deps, frozen lock, scripts off (§3).
 ( cd "$H2/opencode" && bun install --frozen-lockfile --ignore-scripts )
 

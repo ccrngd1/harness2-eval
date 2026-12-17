@@ -13,6 +13,9 @@ SETUP_CONNECT = {
     "files.pythonhosted.org",
     "github.com",
     "codeload.github.com",
+    # 2026-12-17 (live deploy): bun fetches github: lock deps via the REST
+    # tarball endpoint. Setup phase only; see allow-setup.txt.
+    "api.github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "models.dev",
