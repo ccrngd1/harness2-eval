@@ -108,6 +108,21 @@ if [[ ! -x "$GW_DIR/venv/bin/litellm" ]]; then
   "$GW_DIR/venv/bin/pip" install --quiet --require-hashes -r "$ASSETS/litellm-requirements.lock"
 fi
 
+echo "[6b/8] prisma: bake the client + CLI/engine cache (unit runs ProtectSystem=strict)"
+# LiteLLM's startup 'prisma generate' can't write site-packages under
+# ProtectSystem=strict, and the prisma CLI wants $HOME/.cache for its
+# node + engine binaries. Generate once here as root (the client lands in
+# the root-owned venv), with HOME=$GW_DIR so the cache path matches what
+# the litellm user (HOME=$GW_DIR) resolves at runtime. Then hand the
+# cache to litellm; the unit allows writes there and nowhere else.
+SP="$("$GW_DIR/venv/bin/python3" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+install -d -m 0750 -o litellm -g litellm "$GW_DIR/.cache"
+if ! "$GW_DIR/venv/bin/python3" -c 'import prisma; prisma.Prisma' >/dev/null 2>&1; then
+  ( cd "$SP/litellm/proxy" && HOME="$GW_DIR" PATH="$GW_DIR/venv/bin:$PATH" \
+      "$GW_DIR/venv/bin/prisma" generate --schema schema.prisma )
+fi
+chown -R litellm:litellm "$GW_DIR/.cache"
+
 echo "[7/8] master key (root-only, generated HERE, never in user-data/CFN)"
 KEY_ENV="$GW_DIR/master-key.env"
 if [[ ! -s "$KEY_ENV" ]]; then
@@ -146,7 +161,7 @@ ExecStart=${GW_DIR}/venv/bin/litellm --config ${GW_DIR}/litellm-config.yaml --ho
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/tmp
+ReadWritePaths=/tmp ${GW_DIR}/.cache
 PrivateTmp=true
 
 [Install]

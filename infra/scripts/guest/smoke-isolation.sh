@@ -76,7 +76,9 @@ PASS=0
 FAIL=0
 
 PROXY=http://10.99.0.10:3128
-RANDOM_LABEL="h2-$(tr -dc a-z0-9 </dev/urandom | head -c 12)"
+# od reads exactly 8 bytes and exits; `tr </dev/urandom | head` would take
+# SIGPIPE and, under pipefail, kill the script with 141 before any check.
+RANDOM_LABEL="h2-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 ALLOWED_NAME=pypi.org              # on the §5.1 setup list
 DENIED_NAME=example.com            # never on any list
 CONTAMINATION_NAMES=(
