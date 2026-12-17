@@ -317,10 +317,34 @@ step_snapshot_baseline() {
   local vol
   vol="$(aws ec2 describe-instances --region "$REGION" --instance-ids "$EVAL_INSTANCE" \
     --query 'Reservations[0].Instances[0].BlockDeviceMappings[0].Ebs.VolumeId' --output text)"
-  run aws ec2 create-snapshot --region "$REGION" --volume-id "$vol" \
-    --description "harness2-eval baseline-clean" \
-    --tag-specifications "ResourceType=snapshot,Tags=[{Key=project,Value=$PROJECT_TAG},{Key=h2-snapshot,Value=baseline-clean}]"
-  run aws ec2 wait snapshot-completed --region "$REGION" --filters "Name=tag:h2-snapshot,Values=baseline-clean"
+  # Re-runs reuse a baseline-clean snapshot of this volume that is already
+  # pending/completed instead of taking a second one.
+  local snap
+  snap="$(aws ec2 describe-snapshots --region "$REGION" --owner-ids self \
+    --filters "Name=volume-id,Values=$vol" "Name=tag:h2-snapshot,Values=baseline-clean" \
+              "Name=status,Values=pending,completed" \
+    --query 'Snapshots[0].SnapshotId' --output text)"
+  if [[ -z "$snap" || "$snap" == "None" ]]; then
+    snap="$(aws ec2 create-snapshot --region "$REGION" --volume-id "$vol" \
+      --description "harness2-eval baseline-clean" \
+      --tag-specifications "ResourceType=snapshot,Tags=[{Key=project,Value=$PROJECT_TAG},{Key=h2-snapshot,Value=baseline-clean}]" \
+      --query SnapshotId --output text)"
+  fi
+  say "baseline snapshot: $snap"
+  # The CLI waiter gives up after 10 min; a first 80 GB snapshot takes
+  # longer (36% at 10 min on the first live run). Poll up to 2 h.
+  local state progress
+  for _ in $(seq 1 240); do
+    read -r state progress < <(aws ec2 describe-snapshots --region "$REGION" \
+      --snapshot-ids "$snap" --query 'Snapshots[0].[State,Progress]' --output text)
+    case "$state" in
+      completed) say "baseline snapshot $snap completed"; return 0 ;;
+      error) die "baseline snapshot $snap is in state error" ;;
+    esac
+    say "  snapshot $snap: $state $progress"
+    sleep 30
+  done
+  die "baseline snapshot $snap not completed after 2 h"
 }
 
 step deploy            step_deploy
