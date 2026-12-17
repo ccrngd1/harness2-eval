@@ -16,9 +16,13 @@ NODE_VERSION=22.23.4
 NODE_SHA256=1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
 BUN_VERSION=1.3.11
 CODEX_VERSION=0.144.6
-OPENCODE_COMMIT=23fb5e05
-HARNESS2_COMMIT=1cfe254
-HARVEY_LABS_COMMIT=b58a28ae
+# = packages/plugin/package.json at OPENCODE_COMMIT (was unpinned).
+OPENCODE_PLUGIN_VERSION=1.14.18
+# Full 40-char SHAs: GitHub only serves `fetch <sha>` for a full object id.
+# Values match harness2@1cfe254 dependencies/PINNED.md (checked 2026-12-17).
+OPENCODE_COMMIT=23fb5e0516c99ac04a1aa46c193efda2e1b9bb24
+HARNESS2_COMMIT=1cfe254e8d25b15f37048c3730134686abe60335
+HARVEY_LABS_COMMIT=b58a28ae9fde5ee4b810e53b4fd0a1915325a35d
 UV_VERSION=0.13.5
 # uv wheel hashes from pypi.org/pypi/uv/0.13.5/json, fetched 2026-10-22:
 UV_HASHES=(
@@ -95,18 +99,15 @@ ln -sf /usr/local/node/bin/npx /usr/local/bin/npx
 echo "[5/9] uv in its own venv (PEP 668: never pip into system python)"
 if [[ ! -x "$H2/uv-venv/bin/uv" ]]; then
   python3 -m venv "$H2/uv-venv"
-  "$H2/uv-venv/bin/pip" install --quiet --require-hashes \
-    "uv==${UV_VERSION}" "${UV_HASHES[@]}" || {
-      # --require-hashes wants a requirements file; fall back to one.
-      REQ=/tmp/uv-req.txt
-      {
-        echo "uv==${UV_VERSION} \\"
-        printf '    %s \\\n' "${UV_HASHES[@]::1}"
-        printf '    %s\n' "${UV_HASHES[@]:1}"
-      } > "$REQ"
-      "$H2/uv-venv/bin/pip" install --quiet --require-hashes -r "$REQ"
-      rm -f "$REQ"
-    }
+  # pip takes --hash only inside a requirements file.
+  REQ="$(mktemp /tmp/uv-req.XXXXXX)"
+  {
+    echo "uv==${UV_VERSION} \\"
+    printf '    %s \\\n' "${UV_HASHES[@]::1}"
+    printf '    %s\n' "${UV_HASHES[@]:1}"
+  } > "$REQ"
+  "$H2/uv-venv/bin/pip" install --quiet --require-hashes -r "$REQ"
+  rm -f "$REQ"
 fi
 ln -sf "$H2/uv-venv/bin/uv" /usr/local/bin/uv
 # uv must never fetch a managed Python from GitHub (§3).
@@ -116,22 +117,37 @@ echo "[6/9] pinned checkouts (shallow by SHA; no LFS)"
 fetch_pinned() {
   # fetch_pinned <url> <dir> <sha>
   local url="$1" dir="$2" sha="$3"
-  if [[ -d "$dir/.git" ]]; then return 0; fi
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "pin for $url is not a full SHA: $sha" >&2; return 1; }
+  # Re-runs keep a checkout only if it is exactly the pinned commit; a
+  # half-done earlier attempt (init ok, fetch failed) is wiped and redone.
+  if [[ "$(git -C "$dir" rev-parse -q --verify HEAD 2>/dev/null)" == "$sha" ]]; then return 0; fi
+  rm -rf "$dir"
   mkdir -p "$dir"
   git -C "$dir" init -q
   git -C "$dir" remote add origin "$url"
   git -C "$dir" fetch -q --depth 1 origin "$sha"
   git -C "$dir" checkout -q FETCH_HEAD
+  [[ "$(git -C "$dir" rev-parse HEAD)" == "$sha" ]] || { echo "checkout of $url is not $sha" >&2; return 1; }
 }
 fetch_pinned https://github.com/google-research/harness2 "$H2/harness2" "$HARNESS2_COMMIT"
 fetch_pinned https://github.com/anomalyco/opencode "$H2/opencode" "$OPENCODE_COMMIT"
-fetch_pinned https://github.com/harvey-labs/harvey-labs "$H2/harvey-labs" "$HARVEY_LABS_COMMIT"
+fetch_pinned https://github.com/harveyai/harvey-labs "$H2/harvey-labs" "$HARVEY_LABS_COMMIT"
 
 echo "[7/9] npm pins: bun ${BUN_VERSION}, codex ${CODEX_VERSION} (+ plugin pre-seed)"
 install -d -m 0755 "$H2/tools"
 ( cd "$H2/tools" && npm install --no-fund --no-audit --ignore-scripts \
-    "bun@${BUN_VERSION}" "@openai/codex@${CODEX_VERSION}" "@opencode-ai/plugin" )
-ln -sf "$H2/tools/node_modules/.bin/bun" /usr/local/bin/bun
+    "bun@${BUN_VERSION}" "@openai/codex@${CODEX_VERSION}" "@opencode-ai/plugin@${OPENCODE_PLUGIN_VERSION}" )
+# --ignore-scripts skips bun's postinstall, which would only copy the
+# platform binary out of its optional dependency; node_modules/.bin/bun is
+# then a stub that just prints an error. Link the real binary instead
+# (baseline build if the CPU lacks AVX2) and check its version.
+BUN_PKG=bun-linux-x64
+grep -qw avx2 /proc/cpuinfo || BUN_PKG=bun-linux-x64-baseline
+BUN_BIN="$H2/tools/node_modules/@oven/$BUN_PKG/bin/bun"
+[[ -x "$BUN_BIN" ]] || { echo "bun binary missing: $BUN_BIN" >&2; exit 1; }
+ln -sf "$BUN_BIN" /usr/local/bin/bun
+[[ "$(/usr/local/bin/bun --version)" == "$BUN_VERSION" ]] \
+  || { echo "bun --version is not $BUN_VERSION" >&2; exit 1; }
 # OpenCode deps, frozen lock, scripts off (§3).
 ( cd "$H2/opencode" && bun install --frozen-lockfile --ignore-scripts )
 
