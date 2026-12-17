@@ -248,10 +248,21 @@ step_guest_bootstrap() {
     "$SCRIPT_DIR/guest/smoke-harness2.sh" \
     "$SCRIPT_DIR/guest/smoke-paid.sh" \
     /tmp/h2-guest/
-  guest_ssh sudo bash /tmp/h2-guest/guest-bootstrap.sh
+  # The apt mirror the setup allowlist carries (its non-security host).
+  local mirror
+  mirror="$(grep -Ev '^[[:space:]]*(#|$)' "$SCRIPT_DIR/proxy/allow-setup-http80.txt" \
+            | grep -vx 'security.ubuntu.com' | head -1)"
+  [[ -n "$mirror" ]] || die "no apt mirror in allow-setup-http80.txt"
+  # Any failure from here on must not leave the setup allowlist open.
+  if ! guest_ssh sudo H2_APT_MIRROR="$mirror" bash /tmp/h2-guest/guest-bootstrap.sh; then
+    proxy_ssh sudo /usr/local/sbin/h2-egress closed || true
+    die "guest-bootstrap FAILED — egress closed again, instances left up for debugging"
+  fi
   # Re-check isolation while the setup allowlist is live.
-  guest_ssh sudo bash /tmp/smoke-isolation.sh --phase setup \
-    || die "isolation smoke test FAILED in phase setup — aborting"
+  if ! guest_ssh sudo bash /tmp/smoke-isolation.sh --phase setup; then
+    proxy_ssh sudo /usr/local/sbin/h2-egress closed || true
+    die "isolation smoke test FAILED in phase setup — egress closed again, aborting"
+  fi
   proxy_ssh sudo /usr/local/sbin/h2-egress closed
   # Full closed-phase re-check now that eval, bwrap and h2-jail exist
   # (the first closed run had to skip those vantages).

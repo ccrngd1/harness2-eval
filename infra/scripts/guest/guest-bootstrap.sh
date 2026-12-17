@@ -66,6 +66,15 @@ cat > /etc/apt/apt.conf.d/90h2proxy <<EOF
 Acquire::http::Proxy "$PROXY";
 Acquire::https::Proxy "$PROXY";
 EOF
+# The guest has no DNS at first boot, so cloud-init can't pick the EC2
+# regional mirror and leaves archive.ubuntu.com, which the frozen setup
+# allowlist does not carry. Point apt at the allowlisted mirror instead
+# (setup.sh passes it, read from allow-setup-http80.txt). Repos stay signed.
+: "${H2_APT_MIRROR:?H2_APT_MIRROR not set (setup.sh passes it)}"
+for f in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
+  [[ -f "$f" ]] || continue
+  sed -i -E "s#https?://([a-z0-9-]+\.)*archive\.ubuntu\.com/ubuntu#http://${H2_APT_MIRROR}/ubuntu#g" "$f"
+done
 apt-get update -q
 apt-get install -qy python3-venv python3-pip git curl xz-utils bubblewrap pandoc poppler-utils
 

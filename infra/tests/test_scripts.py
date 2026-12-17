@@ -396,3 +396,30 @@ def _proxy_code(fake_out, fake_rc):
 def test_proxy_code_prints_one_code(out, rc, want):
     got = _proxy_code(out, rc)
     assert got == want and len(got) == 3
+
+
+def test_setup_passes_allowlisted_apt_mirror_to_guest(tmp_path):
+    # Regression (live deploy, 2026-12-17): the guest has no DNS at first
+    # boot, so cloud-init leaves archive.ubuntu.com, which the setup
+    # allowlist doesn't carry; apt got 403 from squid.
+    stub = make_stub_dir(tmp_path, FAIL_STUB.format(name="aws"))
+    r = run_script(SCRIPTS / "setup.sh", ["--dry-run", "--state", str(tmp_path / "st")], stub)
+    assert r.returncode == 0, r.stderr
+    allowed = [l.strip() for l in (SCRIPTS / "proxy/allow-setup-http80.txt").read_text().splitlines()
+               if l.strip() and not l.startswith("#") and l.strip() != "security.ubuntu.com"]
+    boot = next(l for l in r.stdout.splitlines() if "guest-bootstrap.sh" in l and "bash" in l)
+    assert f"H2_APT_MIRROR={allowed[0]}" in boot
+
+
+def test_guest_bootstrap_mirror_rewrite(tmp_path):
+    src = (SCRIPTS / "guest/guest-bootstrap.sh").read_text()
+    m = re.search(r'sed -i -E "(s#.*?#g)" "\$f"', src)
+    assert m, "mirror rewrite not found"
+    expr = m.group(1).replace("\\\\", "\\").replace("${H2_APT_MIRROR}", "us-east-1.ec2.archive.ubuntu.com")
+    f = tmp_path / "ubuntu.sources"
+    f.write_text("URIs: http://archive.ubuntu.com/ubuntu\nURIs: http://security.ubuntu.com/ubuntu\n"
+                 "URIs: http://eu-west-1.ec2.archive.ubuntu.com/ubuntu\n")
+    subprocess.run(["sed", "-i", "-E", expr, str(f)], check=True)
+    assert f.read_text() == ("URIs: http://us-east-1.ec2.archive.ubuntu.com/ubuntu\n"
+                             "URIs: http://security.ubuntu.com/ubuntu\n"
+                             "URIs: http://us-east-1.ec2.archive.ubuntu.com/ubuntu\n")
