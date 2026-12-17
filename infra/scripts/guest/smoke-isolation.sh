@@ -115,9 +115,23 @@ expect_fail() {
 }
 
 proxy_code() {
-  # proxy_code <vantage> <url> [extra curl args...] -> prints HTTP code (000 on no-connect)
+  # proxy_code <vantage> <url> [extra curl args...] -> prints ONE 3-digit code:
+  # the origin's HTTP code, else squid's reply to the CONNECT (an https deny
+  # shows up only there: http_code stays 000, http_connect is 403), else 000
+  # when nothing answered. curl's -w output is captured, never concatenated
+  # with a fallback, so a failing curl can't print "000000".
   local vantage="$1" url="$2"; shift 2
-  run_as "$vantage" curl -sx "$PROXY" -o /dev/null -m 10 -w '%{http_code}' "$@" "$url" 2>/dev/null || echo 000
+  local out code connect
+  out="$(run_as "$vantage" curl -sx "$PROXY" -o /dev/null -m 10 \
+           -w '%{http_code} %{http_connect}' "$@" "$url" 2>/dev/null)" || true
+  read -r code connect <<<"$out"
+  [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
+  [[ "$connect" =~ ^[0-9]{3}$ ]] || connect=000
+  if [[ "$code" == 000 && "$connect" != 000 ]]; then
+    echo "$connect"
+  else
+    echo "$code"
+  fi
 }
 
 expect_proxy_code() {

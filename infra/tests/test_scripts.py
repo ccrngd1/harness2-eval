@@ -10,6 +10,8 @@ Plus shellcheck over every script and the account-literal scan wrapper.
 
 import os
 import pathlib
+import re
+import shlex
 import stat
 import subprocess
 
@@ -368,3 +370,29 @@ def test_check_no_account_ids_catches_planted_literal(tmp_path):
     )
     assert r.returncode == 1
     assert "planted.py" in r.stdout
+
+
+def _proxy_code(fake_out, fake_rc):
+    """Run smoke-isolation's proxy_code() against a fake curl."""
+    src = (INFRA / "scripts/guest/smoke-isolation.sh").read_text()
+    m = re.search(r"^proxy_code\(\) \{.*?^\}\n", src, re.S | re.M)
+    assert m, "proxy_code() not found"
+    script = (
+        'set -euo pipefail\nPROXY=http://p:3128\n'
+        f'run_as() {{ printf %s {shlex.quote(fake_out)}; return {fake_rc}; }}\n'
+        + m.group(0) + 'proxy_code ubuntu https://x/\n'
+    )
+    return subprocess.run(["bash", "-c", script], capture_output=True,
+                          text=True, check=True).stdout.strip()
+
+
+@pytest.mark.parametrize("out,rc,want", [
+    ("000 403", 56, "403"),   # squid denied the CONNECT (curl rc 56)
+    ("000 000", 7, "000"),    # nothing answered
+    ("200 200", 0, "200"),    # allowed through the tunnel
+    ("403 000", 22, "403"),   # plain-http deny
+    ("", 7, "000"),           # curl printed nothing
+])
+def test_proxy_code_prints_one_code(out, rc, want):
+    got = _proxy_code(out, rc)
+    assert got == want and len(got) == 3
