@@ -157,8 +157,16 @@ if ! git -C "$H2/opencode" apply --reverse --check "$OC_PATCH" 2>/dev/null; then
   git -C "$H2/opencode" apply --check "$OC_PATCH"
   git -C "$H2/opencode" apply "$OC_PATCH"
 fi
-# OpenCode deps, frozen lock, scripts off (§3).
-( cd "$H2/opencode" && bun install --frozen-lockfile --ignore-scripts )
+# OpenCode deps, frozen lock, scripts off (§3). Only the CLI workspace
+# (packages/opencode) and what it depends on: the web console/enterprise
+# workspaces pull @solidjs/start from pkg.pr.new, a preview-build host that
+# stays off the allowlist. Checked 2026-12-17 on the build box: 2017 packages,
+# `bun run src/index.ts --version` works. The timeout turns a hang (bun
+# waited an hour on a squid 403 in the first live run) into a failure.
+( cd "$H2/opencode" && timeout 900 bun install --frozen-lockfile --ignore-scripts \
+    --filter ./packages/opencode )
+( cd "$H2/opencode/packages/opencode" && timeout 120 bun run src/index.ts --version ) \
+  || { echo "OpenCode does not start after install" >&2; exit 1; }
 
 echo "[8/9] harness2 [render] extra via uv (never [bridge]: no LiteLLM on the guest)"
 if [[ ! -d "$H2/harness2/.venv" ]]; then
