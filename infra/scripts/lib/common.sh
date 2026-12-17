@@ -87,28 +87,31 @@ budget_default_from_cdk_json() {
 }
 
 eic_ssh_args() {
-  # eic_ssh_args <eic-endpoint-id> <private-ip> — emits ssh -o args that
-  # tunnel through the EIC endpoint. Caller supplies the identity file.
+  # eic_ssh_args <eic-endpoint-id> <private-ip> — emits the ssh -o args
+  # (one per line) that tunnel through the EIC endpoint. Caller supplies
+  # the identity file. StrictHostKeyChecking must be its own ssh option:
+  # inside the ProxyCommand string it reaches `aws` and breaks open-tunnel.
   local eic_id="$1" ip="$2"
-  printf -- '-oProxyCommand=aws ec2-instance-connect open-tunnel --instance-connect-endpoint-id %s --private-ip-address %s --remote-port 22 -oStrictHostKeyChecking=accept-new' \
+  printf -- '-oProxyCommand=aws ec2-instance-connect open-tunnel --instance-connect-endpoint-id %s --private-ip-address %s --remote-port 22\n' \
     "$eic_id" "$ip"
+  printf -- '-oStrictHostKeyChecking=accept-new\n'
 }
 
 remote() {
   # remote <eic-id> <ip> <cmd...> — run a command on an instance as
   # ubuntu over the EIC tunnel. Honors --dry-run via `run`.
   local eic_id="$1" ip="$2"; shift 2
-  local proxy_arg
-  proxy_arg="$(eic_ssh_args "$eic_id" "$ip")"
-  run ssh -i "$SSH_KEY" "$proxy_arg" "ubuntu@$ip" -- "$@"
+  local -a ssh_opts
+  mapfile -t ssh_opts < <(eic_ssh_args "$eic_id" "$ip")
+  run ssh -i "$SSH_KEY" "${ssh_opts[@]}" "ubuntu@$ip" -- "$@"
 }
 
 remote_copy() {
   # remote_copy <eic-id> <ip> <local-path...> <remote-dest>
   local eic_id="$1" ip="$2"; shift 2
-  local proxy_arg
-  proxy_arg="$(eic_ssh_args "$eic_id" "$ip")"
-  run scp -i "$SSH_KEY" "$proxy_arg" -r "${@:1:$#-1}" "ubuntu@$ip:${*: -1}"
+  local -a ssh_opts
+  mapfile -t ssh_opts < <(eic_ssh_args "$eic_id" "$ip")
+  run scp -i "$SSH_KEY" "${ssh_opts[@]}" -r "${@:1:$#-1}" "ubuntu@$ip:${*: -1}"
 }
 
 stack_output() {

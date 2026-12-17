@@ -258,6 +258,35 @@ def test_restore_snapshot_dry_run(tmp_path):
     assert "--delete-replaced-root-volume" in r.stdout
 
 
+def test_remote_ssh_argv_keeps_ssh_options_out_of_proxycommand(tmp_path):
+    # Regression (first live deploy, 2026-12-17): StrictHostKeyChecking was
+    # inside the ProxyCommand string, so `aws ec2-instance-connect
+    # open-tunnel` got it and failed with "Unknown options". Capture the
+    # real argv that remote() hands to ssh and check each arg's shape.
+    argv_file = tmp_path / "argv"
+    stub = tmp_path / "ssh"
+    stub.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "$@" > {argv_file}\n')
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    script = (
+        f'source {SCRIPTS / "lib" / "common.sh"}; '
+        'SSH_KEY=/k; remote eice-123 10.99.0.70 true'
+    )
+    r = subprocess.run(
+        ["bash", "-c", script],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stderr
+    args = argv_file.read_text().splitlines()
+    proxy = [a for a in args if a.startswith("-oProxyCommand=")]
+    assert len(proxy) == 1
+    assert proxy[0].endswith("--remote-port 22")
+    assert " -o" not in proxy[0]
+    assert "-oStrictHostKeyChecking=accept-new" in args
+    assert args[-3:] == ["ubuntu@10.99.0.70", "--", "true"]
+
+
 # ---- shellcheck over every script ----------------------------------------------------
 
 ALL_SCRIPTS = sorted(
