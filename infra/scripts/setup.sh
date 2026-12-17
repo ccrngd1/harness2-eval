@@ -233,7 +233,7 @@ step_smoke_closed() {
     # aborts (and does NOT mark the step done) when the smoke test fails.
     die "isolation smoke test FAILED (forced by H2_TEST_FORCE_SMOKE_FAIL) — aborting setup; instances left up for debugging"
   fi
-  if ! guest_ssh sudo bash /tmp/smoke-isolation.sh --phase closed; then
+  if ! guest_ssh sudo bash /tmp/smoke-isolation.sh --phase closed --pre-bootstrap; then
     die "isolation smoke test FAILED — aborting setup before any software install; instances left up for debugging"
   fi
 }
@@ -253,6 +253,10 @@ step_guest_bootstrap() {
   guest_ssh sudo bash /tmp/smoke-isolation.sh --phase setup \
     || die "isolation smoke test FAILED in phase setup — aborting"
   proxy_ssh sudo /usr/local/sbin/h2-egress closed
+  # Full closed-phase re-check now that eval, bwrap and h2-jail exist
+  # (the first closed run had to skip those vantages).
+  guest_ssh sudo bash /tmp/smoke-isolation.sh --phase closed \
+    || die "isolation smoke test FAILED in phase closed (post-bootstrap) — aborting"
 }
 
 # --- step 8: no-cost harness2 smoke + squid zero-CONNECT check ---------------

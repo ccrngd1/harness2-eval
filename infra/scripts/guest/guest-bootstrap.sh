@@ -146,5 +146,10 @@ export UV_PYTHON_DOWNLOADS=never
 EOF
 # Deliberately NOT set: OPENCODE_ENABLE_EXA (web search stays off).
 
+# h2-jail onto PATH (setup.sh copies it next to this script). Root-owned
+# and read-only to eval: the jail launcher is part of the boundary.
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+install -m 0755 -o root -g root "$SRC_DIR/h2-jail" /usr/local/bin/h2-jail
+
 chown -R eval:eval "$H2/harness2" "$H2/harvey-labs" 2>/dev/null || true
 echo "guest-bootstrap complete."

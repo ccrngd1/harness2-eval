@@ -3,7 +3,12 @@
 # (root is needed to su to ubuntu/eval; copied over EIC by setup.sh).
 #
 #   smoke-isolation.sh [--phase <closed|setup|run>] [--report-dir <dir>]
-#                      [--lan-probe <ip>]...
+#                      [--lan-probe <ip>]... [--pre-bootstrap]
+#
+# --pre-bootstrap: the eval user, bwrap and h2-jail don't exist yet
+# (first closed-phase run, before guest-bootstrap). The eval and jail
+# vantages and the jail/sudo checks are reported as SKIP. Without it, a
+# missing eval user or h2-jail is a FAIL, never a silent pass.
 #
 # --lan-probe (repeatable) or H2_LAN_PROBES="ip ip ..." overrides the
 # private-range targets. Defaults are generic, one per RFC1918 block
@@ -43,11 +48,13 @@ REPORT_DIR="/var/log/h2"
 DEFAULT_LAN_PROBES="10.0.0.1 172.16.0.1 192.168.0.1 192.168.1.1"
 read -r -a LAN_PROBES <<< "${H2_LAN_PROBES:-$DEFAULT_LAN_PROBES}"
 CLI_LAN_PROBES=()
+PRE_BOOTSTRAP=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --phase) PHASE="$2"; shift 2 ;;
     --report-dir) REPORT_DIR="$2"; shift 2 ;;
     --lan-probe) CLI_LAN_PROBES+=("$2"); shift 2 ;;
+    --pre-bootstrap) PRE_BOOTSTRAP=1; shift ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -124,10 +131,24 @@ expect_proxy_code() {
 }
 
 note "harness2-eval isolation smoke test"
-note "phase=$PHASE stamp=$STAMP random_label=$RANDOM_LABEL"
+note "phase=$PHASE stamp=$STAMP random_label=$RANDOM_LABEL pre_bootstrap=$PRE_BOOTSTRAP"
 note "============================================================"
 
-for V in ubuntu eval jail; do
+# Preflight. Every must-fail check passes when its command fails, so a
+# missing binary or user would turn into a silent PASS. Refuse to run.
+for bin in curl dig unshare su; do
+  command -v "$bin" >/dev/null 2>&1 || { note "PREFLIGHT FAIL: $bin not installed"; exit 1; }
+done
+VANTAGES=(ubuntu eval jail)
+if [[ "$PRE_BOOTSTRAP" -eq 1 ]]; then
+  VANTAGES=(ubuntu)
+  note "SKIP: eval + jail vantages and jail/sudo checks (--pre-bootstrap)"
+else
+  id eval >/dev/null 2>&1 || { note "PREFLIGHT FAIL: eval user missing"; exit 1; }
+  command -v h2-jail >/dev/null 2>&1 || { note "PREFLIGHT FAIL: h2-jail not on PATH"; exit 1; }
+fi
+
+for V in "${VANTAGES[@]}"; do
   note "---- vantage: $V ----"
 
   # Private ranges must be unreachable.
@@ -183,6 +204,7 @@ for V in ubuntu eval jail; do
   fi
 done
 
+if [[ "$PRE_BOOTSTRAP" -eq 0 ]]; then
 note "---- jail/userns checks ----"
 if run_as eval h2-jail --workspace /tmp true >/dev/null 2>&1; then
   record ok "h2-jail true succeeds as eval"
@@ -197,6 +219,7 @@ if run_as eval sudo -n true >/dev/null 2>&1; then
   record bad "eval has passwordless sudo"
 else
   record ok "eval has no sudo"
+fi
 fi
 
 note "============================================================"

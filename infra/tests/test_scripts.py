@@ -124,6 +124,25 @@ def test_setup_dry_run_prints_full_plan(tmp_path):
         assert marker in r.stdout, f"dry-run plan missing: {marker}"
 
 
+def test_setup_smoke_order_pre_bootstrap_then_full_closed(tmp_path):
+    # Regression (first live deploy, 2026-12-17): the first closed-phase
+    # smoke run happens before the eval user / bwrap / h2-jail exist, so it
+    # must be --pre-bootstrap. A FULL closed-phase run must follow the
+    # guest bootstrap.
+    stub = make_stub_dir(tmp_path, FAIL_STUB.format(name="aws"))
+    r = run_script(SCRIPTS / "setup.sh", ["--dry-run", "--state", str(tmp_path / "st")], stub)
+    assert r.returncode == 0, r.stderr
+    lines = r.stdout.splitlines()
+    smoke_idx = [i for i, l in enumerate(lines) if "smoke-isolation.sh --phase" in l]
+    smoke = [lines[i] for i in smoke_idx]
+    assert "--phase closed --pre-bootstrap" in smoke[0]
+    assert "--phase setup" in smoke[1]
+    assert smoke[2].rstrip().endswith("--phase closed")
+    boot_idx = next(i for i, l in enumerate(lines) if "bash /tmp/h2-guest/guest-bootstrap.sh" in l)
+    assert smoke_idx[0] < boot_idx < smoke_idx[2]
+
+
+
 def test_setup_dry_run_does_not_write_state(tmp_path):
     stub = make_stub_dir(tmp_path, FAIL_STUB.format(name="aws"))
     state = tmp_path / "st"

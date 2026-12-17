@@ -27,7 +27,9 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
-ASSETS=/opt/h2/assets   # setup.sh scp's scripts/proxy/* here
+# setup.sh scp's scripts/proxy/* next to this script (/tmp/h2-proxy/);
+# H2_ASSETS overrides.
+ASSETS="${H2_ASSETS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 LISTS_DIR=/opt/h2/allowlists
 GW_DIR=/opt/h2gw
 PROXY_IP=10.99.0.10
