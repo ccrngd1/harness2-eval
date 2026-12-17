@@ -38,7 +38,10 @@ GUEST_IP=10.99.0.70
 echo "[1/8] apt packages (squid, nftables, postgres, python venv)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -qy squid nftables postgresql python3-venv python3-pip
+# nodejs + npm: the prisma CLI (LiteLLM's DB migrations) needs node. Use the
+# signed distro build; prisma-python's nodeenv fallback fetches unverified
+# "latest" from nodejs.org and breaks on pre-release version strings.
+apt-get install -qy squid nftables postgresql python3-venv python3-pip nodejs npm
 
 echo "[2/8] users"
 id litellm >/dev/null 2>&1 || useradd --system --home "$GW_DIR" --shell /usr/sbin/nologin litellm
@@ -117,8 +120,9 @@ echo "[6b/8] prisma: bake the client + CLI/engine cache (unit runs ProtectSystem
 # cache to litellm; the unit allows writes there and nowhere else.
 SP="$("$GW_DIR/venv/bin/python3" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 install -d -m 0750 -o litellm -g litellm "$GW_DIR/.cache"
+rm -rf "$GW_DIR/.cache/prisma-python/nodeenv"   # leftovers of a failed nodeenv attempt
 if ! "$GW_DIR/venv/bin/python3" -c 'import prisma; prisma.Prisma' >/dev/null 2>&1; then
-  ( cd "$SP/litellm/proxy" && HOME="$GW_DIR" PATH="$GW_DIR/venv/bin:$PATH" \
+  ( cd "$SP/litellm/proxy" && HOME="$GW_DIR" PRISMA_USE_GLOBAL_NODE=True PATH="$GW_DIR/venv/bin:$PATH" \
       "$GW_DIR/venv/bin/prisma" generate --schema schema.prisma )
 fi
 chown -R litellm:litellm "$GW_DIR/.cache"
@@ -157,6 +161,7 @@ EnvironmentFile=${GW_DIR}/master-key.env
 Environment=LITELLM_LOCAL_MODEL_COST_MAP=True
 Environment=NO_PROXY=127.0.0.1,169.254.169.254
 Environment=DISABLE_ADMIN_UI=True
+Environment=PRISMA_USE_GLOBAL_NODE=True
 ExecStart=${GW_DIR}/venv/bin/litellm --config ${GW_DIR}/litellm-config.yaml --host ${PROXY_IP} --port 4000
 Restart=on-failure
 NoNewPrivileges=true
