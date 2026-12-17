@@ -71,6 +71,10 @@ litellm_settings:
   # (overshoot is bounded by ~one in-flight request). Same value as the
   # AWS Budget cap; setup.sh substitutes it from budgetCapUsd.
   max_budget: __MAX_BUDGET__
+  # litellm 1.106 refuses to start with max_budget and no budget_duration.
+  # A duration also means a RESET, so keep it far longer than the eval: the
+  # cap is meant to be cumulative for the life of this sandbox.
+  budget_duration: 365d
   # No success/failure callbacks, no telemetry targets of any kind.
   success_callback: []
   failure_callback: []
