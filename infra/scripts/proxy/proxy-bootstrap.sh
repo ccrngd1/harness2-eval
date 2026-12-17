@@ -200,3 +200,12 @@ systemctl restart litellm.service
 echo "proxy-bootstrap complete. Phase: $(cat /run/h2/phase 2>/dev/null || echo unknown)"
 echo "Listeners (expect :22, ${PROXY_IP}:3128, ${PROXY_IP}:4000, 127.0.0.1:5432):"
 ss -ltn
+# Fail loudly if the gateway never comes up: "bootstrap complete" with
+# LiteLLM crash-looping is how the first live run slipped past this step.
+for _ in $(seq 1 60); do
+  ss -ltn | grep -q "${PROXY_IP}:4000 " && { echo "LiteLLM listening on ${PROXY_IP}:4000"; exit 0; }
+  sleep 3
+done
+echo "ERROR: LiteLLM is not listening on ${PROXY_IP}:4000 after 180 s" >&2
+journalctl -u litellm -n 40 --no-pager >&2 || true
+exit 1
