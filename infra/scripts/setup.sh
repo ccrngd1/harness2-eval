@@ -241,6 +241,17 @@ step_smoke_closed() {
 # --- step 7: open setup egress, bootstrap the guest, close again -------------
 step_guest_bootstrap() {
   load_outputs
+  # Re-sync the allowlists first so the proxy enforces exactly what this
+  # checkout carries (and what test_allowlists.py froze), even when
+  # proxy-bootstrap ran from an older commit.
+  remote_copy "$EIC_ID" "$PROXY_IP" \
+    "$SCRIPT_DIR/proxy/allow-setup.txt" \
+    "$SCRIPT_DIR/proxy/allow-setup-http80.txt" \
+    "$SCRIPT_DIR/proxy/allow-run.txt" \
+    "$SCRIPT_DIR/proxy/allow-closed.txt" \
+    /tmp/
+  proxy_ssh sudo install -m 0644 /tmp/allow-setup.txt /tmp/allow-setup-http80.txt \
+    /tmp/allow-run.txt /tmp/allow-closed.txt /opt/h2/allowlists/
   proxy_ssh sudo /usr/local/sbin/h2-egress setup
   remote_copy "$EIC_ID" "$GUEST_IP" \
     "$SCRIPT_DIR/guest/guest-bootstrap.sh" \
