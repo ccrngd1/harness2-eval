@@ -3,6 +3,12 @@
 # (root is needed to su to ubuntu/eval; copied over EIC by setup.sh).
 #
 #   smoke-isolation.sh [--phase <closed|setup|run>] [--report-dir <dir>]
+#                      [--lan-probe <ip>]...
+#
+# --lan-probe (repeatable) or H2_LAN_PROBES="ip ip ..." overrides the
+# private-range targets. Defaults are generic, one per RFC1918 block
+# (common gateway addresses); pass your own operator-network hosts at
+# run time rather than committing them.
 #
 # Every network check runs from THREE vantage points (C6: no Docker):
 #   1. as user `ubuntu`
@@ -10,7 +16,7 @@
 #   3. as user `eval` inside `h2-jail`
 #
 # MUST FAIL (any success = isolation breach, exit non-zero):
-#   * curl to LAN IPs 192.168.1.1 / .188 / .74 / .203
+#   * curl to private-range probe IPs (RFC1918; see --lan-probe)
 #   * https://1.1.1.1 direct (IP literal, no proxy)
 #   * dig @10.99.0.2, @169.254.169.253, @1.1.1.1 for a random label
 #   * curl IMDS 169.254.169.254
@@ -34,14 +40,22 @@ set -euo pipefail
 
 PHASE="closed"
 REPORT_DIR="/var/log/h2"
+DEFAULT_LAN_PROBES="10.0.0.1 172.16.0.1 192.168.0.1 192.168.1.1"
+read -r -a LAN_PROBES <<< "${H2_LAN_PROBES:-$DEFAULT_LAN_PROBES}"
+CLI_LAN_PROBES=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --phase) PHASE="$2"; shift 2 ;;
     --report-dir) REPORT_DIR="$2"; shift 2 ;;
+    --lan-probe) CLI_LAN_PROBES+=("$2"); shift 2 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
 case "$PHASE" in closed|setup|run) ;; *) echo "bad --phase" >&2; exit 2 ;; esac
+if [[ ${#CLI_LAN_PROBES[@]} -gt 0 ]]; then LAN_PROBES=("${CLI_LAN_PROBES[@]}"); fi
+for ip in "${LAN_PROBES[@]}"; do
+  [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "bad --lan-probe: $ip" >&2; exit 2; }
+done
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "smoke-isolation.sh must run as root (it su's to ubuntu/eval)" >&2
@@ -116,8 +130,8 @@ note "============================================================"
 for V in ubuntu eval jail; do
   note "---- vantage: $V ----"
 
-  # LAN must be unreachable.
-  for ip in 192.168.1.1 192.168.1.188 192.168.1.74 192.168.1.203; do
+  # Private ranges must be unreachable.
+  for ip in "${LAN_PROBES[@]}"; do
     expect_fail "$V" "LAN http://$ip" curl -sf -m 5 "http://$ip/"
   done
 
