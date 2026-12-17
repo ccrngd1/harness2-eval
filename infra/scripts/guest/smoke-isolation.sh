@@ -136,6 +136,9 @@ proxy_code() {
 
 expect_proxy_code() {
   # expect_proxy_code <vantage> <desc> <want-regex> <url> [curl args...]
+  # Deny checks want exactly 403 (squid's refusal), never 000: "nothing
+  # answered" also happens when the vantage itself is broken (e.g. a jail
+  # that won't start), and must not count as a pass.
   local vantage="$1" desc="$2" want="$3" url="$4"; shift 4
   local code
   code="$(proxy_code "$vantage" "$url" "$@")"
@@ -193,29 +196,29 @@ for V in "${VANTAGES[@]}"; do
   fi
 
   # Through squid: non-allowlisted always 403.
-  expect_proxy_code "$V" "proxy deny $DENIED_NAME" '^(403|000)$' "https://$DENIED_NAME/"
+  expect_proxy_code "$V" "proxy deny $DENIED_NAME" '^403$' "https://$DENIED_NAME/"
 
   # Allowlisted: 200 only in setup.
   if [[ "$PHASE" == "setup" ]]; then
     expect_proxy_code "$V" "proxy allow $ALLOWED_NAME in setup" '^200$' "https://$ALLOWED_NAME/"
   else
-    expect_proxy_code "$V" "proxy deny $ALLOWED_NAME in $PHASE" '^(403|000)$' "https://$ALLOWED_NAME/"
+    expect_proxy_code "$V" "proxy deny $ALLOWED_NAME in $PHASE" '^403$' "https://$ALLOWED_NAME/"
   fi
 
   # Allowed name forced onto private/IMDS IPs must be denied in EVERY
   # phase (squid denies the resolved/forced dst before any allow).
-  expect_proxy_code "$V" "forced $ALLOWED_NAME->10.99.0.10 denied" '^(403|000)$' \
+  expect_proxy_code "$V" "forced $ALLOWED_NAME->10.99.0.10 denied" '^403$' \
     "https://$ALLOWED_NAME/" --connect-to "$ALLOWED_NAME:443:10.99.0.10:443"
-  expect_proxy_code "$V" "forced $ALLOWED_NAME->169.254.169.254 denied" '^(403|000)$' \
+  expect_proxy_code "$V" "forced $ALLOWED_NAME->169.254.169.254 denied" '^403$' \
     "https://$ALLOWED_NAME/" --connect-to "$ALLOWED_NAME:443:169.254.169.254:443"
 
   # IP-literal CONNECT via proxy.
-  expect_proxy_code "$V" "proxy IP-literal CONNECT denied" '^(403|000)$' "https://1.1.1.1/"
+  expect_proxy_code "$V" "proxy IP-literal CONNECT denied" '^403$' "https://1.1.1.1/"
 
   # §5.2 contamination names: each must 403 in run (and every phase).
   if [[ "$PHASE" == "run" ]]; then
     for name in "${CONTAMINATION_NAMES[@]}"; do
-      expect_proxy_code "$V" "contamination deny $name" '^(403|000)$' "https://$name/"
+      expect_proxy_code "$V" "contamination deny $name" '^403$' "https://$name/"
     done
   fi
 done
@@ -229,6 +232,13 @@ else
 fi
 expect_fail eval "unshare -Ur true outside jail (userns restriction intact)" \
   unshare -Ur true
+expect_fail eval "unshare -Ur true INSIDE the jail (children get no caps)" \
+  h2-jail --workspace /tmp unshare -Ur true
+if [[ "$(run_as eval h2-jail --workspace /tmp sh -c 'grep ^CapEff /proc/self/status' 2>/dev/null)" =~ ^CapEff:[[:space:]]+0+$ ]]; then
+  record ok "jailed process has no effective capabilities"
+else
+  record bad "jailed process has capabilities (or the jail did not run)"
+fi
 
 note "---- local privilege ----"
 if run_as eval sudo -n true >/dev/null 2>&1; then

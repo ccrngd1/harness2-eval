@@ -11,9 +11,10 @@
 #     task.json carries judge criteria; runs/ carries other rollouts)
 #
 # Ubuntu 24.04 ships kernel.apparmor_restrict_unprivileged_userns=1 and
-# that stays ON: /usr/bin/bwrap carries the distro AppArmor profile
-# (apparmor-profiles package / bwrap's shipped profile), which grants it
-# userns creation without setuid and without loosening the sysctl.
+# that stays ON. guest-bootstrap loads Ubuntu's bwrap-userns-restrict
+# AppArmor profile (vendored as apparmor-bwrap-userns-restrict; Ubuntu
+# ships it disabled), which grants bwrap userns creation without setuid and
+# without loosening the sysctl, and strips caps from everything it starts.
 # Never set the sysctl to 0; never make bwrap setuid. `unshare -Ur true`
 # as eval must still FAIL outside the jail (smoke-isolation checks it).
 set -euo pipefail

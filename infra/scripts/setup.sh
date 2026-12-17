@@ -256,6 +256,7 @@ step_guest_bootstrap() {
   remote_copy "$EIC_ID" "$GUEST_IP" \
     "$SCRIPT_DIR/guest/guest-bootstrap.sh" \
     "$SCRIPT_DIR/guest/h2-jail" \
+    "$SCRIPT_DIR/guest/apparmor-bwrap-userns-restrict" \
     "$SCRIPT_DIR/guest/smoke-harness2.sh" \
     "$SCRIPT_DIR/guest/smoke-paid.sh" \
     /tmp/h2-guest/

@@ -192,6 +192,13 @@ EOF
 # and read-only to eval: the jail launcher is part of the boundary.
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 install -m 0755 -o root -g root "$SRC_DIR/h2-jail" /usr/local/bin/h2-jail
+# bwrap's AppArmor profile (Ubuntu's bwrap-userns-restrict, vendored; see its
+# header). The userns sysctl stays at 1 and bwrap stays non-setuid.
+install -m 0644 -o root -g root "$SRC_DIR/apparmor-bwrap-userns-restrict" \
+  /etc/apparmor.d/bwrap-userns-restrict
+apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+[[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" == 1 ]] \
+  || { echo "kernel.apparmor_restrict_unprivileged_userns is not 1" >&2; exit 1; }
 
 chown -R eval:eval "$H2/harness2" "$H2/harvey-labs" 2>/dev/null || true
 echo "guest-bootstrap complete."

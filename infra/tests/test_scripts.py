@@ -423,3 +423,21 @@ def test_guest_bootstrap_mirror_rewrite(tmp_path):
     assert f.read_text() == ("URIs: http://us-east-1.ec2.archive.ubuntu.com/ubuntu\n"
                              "URIs: http://security.ubuntu.com/ubuntu\n"
                              "URIs: http://us-east-1.ec2.archive.ubuntu.com/ubuntu\n")
+
+
+def test_bwrap_apparmor_profile_is_ubuntu_verbatim():
+    # The vendored profile must stay byte-identical to Ubuntu's
+    # bwrap-userns-restrict (apparmor-profiles 4.0.1really4.0.1-0ubuntu0.24.04.9)
+    # below its comment header.
+    import hashlib
+    text = (SCRIPTS / "guest/apparmor-bwrap-userns-restrict").read_text()
+    body = text[text.index("# This profile allows almost everything"):]
+    assert hashlib.sha256(body.encode()).hexdigest() == (
+        "11d39094f044f0cda0febb3ad517b830301da6b2ce929664af09ee9e4dd264f9")
+    assert "audit deny capability," in body
+
+
+def test_smoke_deny_checks_require_squid_403():
+    src = (SCRIPTS / "guest/smoke-isolation.sh").read_text()
+    assert "'^(403|000)$'" not in src
+    assert src.count("'^403$'") >= 6
